@@ -1,12 +1,12 @@
 // Contenu des jeux. Tout est modifiable ici : ajoute, retire ou change des lignes.
 window.JEUX = [
   { id: 'plein', titre: 'Plein Volume !', sous: 'Le party musical. Les équipes buzzent avec leur cell.', type: 'buzz', couleur: '#ff2e88' },
-  { id: 'toune', titre: 'Connais-tu ta toune ?', sous: 'Quiz de culture musicale. Tout le monde répond sur son cell.', type: 'quiz', deck: 'toune', couleur: '#22d3ee' },
-  { id: 'oreille', titre: "L'oreille absolue", sous: "Reconnais l'interprète. Tu fais jouer tes extraits, ils buzzent.", type: 'audio', couleur: '#a78bfa' },
-  { id: 'yeux', titre: 'À qui sont ces yeux ?', sous: 'Tes photos, vues de très près. Le zoom recule petit à petit.', type: 'image', mode: 'zoom', couleur: '#4ade80' },
-  { id: 'pixels', titre: 'Dans les pixels', sous: '30 secondes par photo. Elle se précise, ils buzzent.', type: 'image', mode: 'pixel', couleur: '#ffc83d' },
-  { id: 'hockey', titre: "Dans l'alignement !", sous: 'Le Canadien et la LNH. Tout le monde répond sur son cell.', type: 'quiz', deck: 'hockey', couleur: '#e11d48' },
-  { id: 'enfants', titre: 'Le party des enfants', sous: 'Questions en images pour les petits. Gros boutons sur le cell.', type: 'quiz', deck: 'enfants', couleur: '#fb923c' }
+  { id: 'toune', titre: 'Connais-tu ta toune ?', sous: 'Quiz de culture musicale. Buzz et dis ta réponse au micro.', type: 'quiz', deck: 'toune', couleur: '#22d3ee' },
+  { id: 'oreille', titre: "L'oreille absolue", sous: "La télé fait jouer un extrait. Buzz et dis le titre ou l'interprète.", type: 'audio', couleur: '#a78bfa' },
+  { id: 'yeux', titre: 'À qui sont ces yeux ?', sous: 'Une pochette d\'album vue de très près. Le zoom recule petit à petit.', type: 'image', mode: 'zoom', couleur: '#4ade80' },
+  { id: 'pixels', titre: 'Dans les pixels', sous: '30 secondes par pochette. Elle se précise, buzz et dis l\'artiste ou le titre.', type: 'image', mode: 'pixel', couleur: '#ffc83d' },
+  { id: 'hockey', titre: "Dans l'alignement !", sous: 'Le Canadien et la LNH. Buzz et dis ta réponse au micro.', type: 'quiz', deck: 'hockey', couleur: '#e11d48' },
+  { id: 'enfants', titre: 'Le party des enfants', sous: 'Questions en images pour les petits. Buzz et dis le mot.', type: 'quiz', deck: 'enfants', couleur: '#fb923c' }
 ];
 
 // Plein Volume : manches sans extrait (tour = une équipe à la fois, buzz = premier qui buzze)
@@ -14,10 +14,10 @@ window.PLEIN = {
   manches: [
     { id: 'mime', titre: 'Mime ta toune', regle: "Une personne de l'équipe voit un titre sur son cell et le mime. Son équipe a 60 secondes pour trouver.", tour: true, duree: 60 },
     { id: 'peau', titre: 'Dans la peau de…', regle: "Une personne voit un nom sur son cell et l'imite. Son équipe a 60 secondes pour trouver.", tour: true, duree: 60 },
-    { id: 'envers', titre: 'Sens dessus dessous', regle: 'Un titre réécrit apparaît. Buzzez pour donner le vrai titre.', tour: false },
-    { id: 'trois', titre: 'Trois titres, une voix', regle: 'Trois chansons du même interprète. Buzzez pour le nommer.', tour: false },
-    { id: 'mot', titre: 'Le mot disparu', regle: 'Il manque un mot. Buzzez pour le chanter.', tour: false },
-    { id: 'libre', titre: 'Extrait mystère', regle: "L'animateur fait jouer un extrait de son choix (Spotify, YouTube…). Buzzez pour le titre ou l'interprète.", tour: false }
+    { id: 'envers', titre: 'Sens dessus dessous', regle: 'Un titre réécrit apparaît. Buzzez et dites le vrai titre au micro.', tour: false },
+    { id: 'trois', titre: 'Trois titres, une voix', regle: 'Trois chansons du même interprète. Buzzez et nommez-le au micro.', tour: false },
+    { id: 'mot', titre: 'Le mot disparu', regle: 'Il manque un mot. Buzzez et dites-le au micro.', tour: false },
+    { id: 'libre', titre: 'Extrait mystère', regle: "La télé fait jouer un extrait. Buzzez et dites le titre ou l'interprète au micro.", tour: false }
   ],
   mime: ['Le petit renne au nez rouge', 'Vive le vent', 'Petit papa Noël', 'Mon beau sapin', 'La danse des canards', 'Macarena', 'YMCA', 'Dancing Queen', 'Thriller', 'Gangnam Style', 'Ma cabane au Canada', 'Highway to Hell', 'Toune d\'automne', 'Les étoiles filantes', 'Let It Snow', 'We Will Rock You', 'Bohemian Rhapsody', 'Jingle Bell Rock'],
   peau: ['Céline Dion', 'Elvis Presley', 'Michael Jackson', 'Le père Noël', 'Freddie Mercury', 'Mick Jagger', 'Shakira', 'Ginette Reno', 'Mariah Carey', 'Elvis Gratton', 'Jean Leloup', 'Robert Charlebois', 'Tina Turner', 'Lady Gaga', 'Garou', 'Madonna'],
@@ -77,7 +77,7 @@ window.PLEIN = {
   ]
 };
 
-// Quiz : [question, [choix…], index de la bonne réponse]
+// Quiz : [question, [choix…], index de la bonne réponse, (autres mots acceptés au micro, facultatif)]
 window.QUIZ = {
   toune: [
     ['Qui chante « My Heart Will Go On », la chanson du film Titanic ?', ['Shania Twain', 'Céline Dion', 'Mariah Carey', 'Whitney Houston'], 1],
@@ -120,17 +120,38 @@ window.QUIZ = {
     ['Qui détient le record de buts en carrière dans la LNH ?', ['Wayne Gretzky', 'Gordie Howe', 'Alex Ovechkin', 'Jaromír Jágr'], 2]
   ],
   enfants: [
-    ['Quel animal fait « meuh » ?', ['🐷', '🐮', '🐔', '🐶'], 1],
-    ['Qui apporte les cadeaux à Noël ?', ['🎅', '🧙', '🤶', '⛄'], 0],
-    ['Quel animal tire le traîneau du père Noël ?', ['🐴', '🐕', '🦌', '🐻'], 2],
-    ['De quelle couleur est le nez de Rudolph ?', ['🔵', '🟢', '🟡', '🔴'], 3],
-    ['Combien de pattes a une araignée ?', ['4', '6', '8', '10'], 2],
-    ['Quel fruit est jaune et courbé ?', ['🍎', '🍌', '🍇', '🍓'], 1],
-    ['Avec quoi on fait un bonhomme de neige ?', ['🏖️', '❄️', '🍂', '🌧️'], 1],
-    ['Quel animal fait « cocorico » ?', ['🐓', '🦆', '🐦', '🦉'], 0],
-    ['Qu\'est-ce qu\'on met tout en haut du sapin ?', ['🧦', '🎁', '⭐', '🕯️'], 2],
-    ['Combien font 2 + 3 ?', ['4', '5', '6', '7'], 1],
-    ['Quel animal a le plus long cou ?', ['🦒', '🐭', '🐱', '🐰'], 0],
-    ['Où vit le pingouin ? Dans le…', ['🌵 désert', '🧊 froid', '🌴 tropique', '🏙️ ville'], 1]
+    ['Quel animal fait « meuh » ?', ['🐷', '🐮', '🐔', '🐶'], 1, ['vache', 'veau', 'boeuf']],
+    ['Qui apporte les cadeaux à Noël ?', ['🎅', '🧙', '🤶', '⛄'], 0, ['pere noel', 'santa', 'noel']],
+    ['Quel animal tire le traîneau du père Noël ?', ['🐴', '🐕', '🦌', '🐻'], 2, ['renne', 'rudolph', 'caribou', 'chevreuil']],
+    ['De quelle couleur est le nez de Rudolph ?', ['🔵', '🟢', '🟡', '🔴'], 3, ['rouge']],
+    ['Combien de pattes a une araignée ?', ['4', '6', '8', '10'], 2, ['huit']],
+    ['Quel fruit est jaune et courbé ?', ['🍎', '🍌', '🍇', '🍓'], 1, ['banane']],
+    ['Avec quoi on fait un bonhomme de neige ?', ['🏖️', '❄️', '🍂', '🌧️'], 1, ['neige']],
+    ['Quel animal fait « cocorico » ?', ['🐓', '🦆', '🐦', '🦉'], 0, ['coq', 'poule', 'poulet']],
+    ['Qu\'est-ce qu\'on met tout en haut du sapin ?', ['🧦', '🎁', '⭐', '🕯️'], 2, ['etoile']],
+    ['Combien font 2 + 3 ?', ['4', '5', '6', '7'], 1, ['cinq']],
+    ['Quel animal a le plus long cou ?', ['🦒', '🐭', '🐱', '🐰'], 0, ['girafe']],
+    ['Où vit le pingouin ? Dans le…', ['🌵 désert', '🧊 froid', '🌴 tropique', '🏙️ ville'], 1, ['glace', 'banquise', 'pole', 'neige']]
   ]
 };
+
+// Chansons que la télé fait jouer (extraits de 30 secondes trouvés en ligne au moment de jouer).
+// [interprète, titre]. Ajoute ou retire des lignes au besoin.
+window.CHANSONS = [
+  ['Mariah Carey', 'All I Want for Christmas Is You'], ['Wham!', 'Last Christmas'], ['Brenda Lee', "Rockin' Around the Christmas Tree"],
+  ['Bobby Helms', 'Jingle Bell Rock'], ['Michael Bublé', "It's Beginning to Look a Lot Like Christmas"], ['José Feliciano', 'Feliz Navidad'],
+  ['Bing Crosby', 'White Christmas'], ['Tino Rossi', 'Petit Papa Noël'], ['Andy Williams', "It's the Most Wonderful Time of the Year"],
+  ['Paul McCartney', 'Wonderful Christmastime'], ['Chuck Berry', 'Run Rudolph Run'], ['Burl Ives', 'A Holly Jolly Christmas'],
+  ['Ariana Grande', 'Santa Tell Me'], ['Darlene Love', 'Christmas (Baby Please Come Home)'], ['The Pogues', 'Fairytale of New York'],
+  ['Les Cowboys Fringants', 'Les étoiles filantes'], ['Mes Aïeux', 'Dégénérations'], ['Céline Dion', "Pour que tu m'aimes encore"],
+  ['Robert Charlebois', 'Lindberg'], ['Les Colocs', 'Julie'], ['Jean Leloup', '1990'], ['Kevin Parent', 'Seigneur'],
+  ['Éric Lapointe', "N'importe quoi"], ['Daniel Bélanger', 'Opium'], ['Isabelle Boulay', 'Parle-moi'], ['Marjo', 'Chats sauvages'],
+  ['Beau Dommage', 'La complainte du phoque en Alaska'], ['Harmonium', 'Pour un instant'], ['Kaïn', 'Embarque ma belle'],
+  ['Les Trois Accords', 'Hawaïenne'], ['Roch Voisine', 'Hélène'], ['Garou', 'Seul'], ['Cœur de pirate', 'Comme des enfants'],
+  ['Corneille', "Parce qu'on vient de loin"], ['Ginette Reno', 'Un peu plus haut, un peu plus loin'], ['Paul Piché', "Heureux d'un printemps"],
+  ['Queen', 'Bohemian Rhapsody'], ['ABBA', 'Dancing Queen'], ['Michael Jackson', 'Billie Jean'], ['Bon Jovi', "Livin' on a Prayer"],
+  ['Whitney Houston', 'I Wanna Dance with Somebody'], ['Journey', "Don't Stop Believin'"], ['Village People', 'Y.M.C.A.'],
+  ['Shania Twain', "Man! I Feel Like a Woman!"], ['Bryan Adams', "Summer of '69"], ['The Weeknd', 'Blinding Lights'],
+  ['Pharrell Williams', 'Happy'], ['Toto', 'Africa'], ['Cyndi Lauper', 'Girls Just Want to Have Fun'], ['a-ha', 'Take On Me'],
+  ['Gloria Gaynor', 'I Will Survive'], ['Survivor', 'Eye of the Tiger'], ['Dua Lipa', 'Levitating'], ['Taylor Swift', 'Shake It Off']
+];

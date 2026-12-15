@@ -23,7 +23,7 @@
   // ---------- partie en cours (pas gardée) ----------
   let ecran = 'accueil', jeu = null, v = { k: 'accueil' }, priv = {}, depart = {};
   const medias = { images: [], audios: [] };
-  let client = null, etatNet = 'connexion';
+  let client = null, etatNet = 'connexion', animVu = 0;
 
   const eq = id => S.equipes.find(e => e.id === id);
   const enLigne = p => now() - (p.vu || 0) < 15000;
@@ -59,7 +59,7 @@
   function public_() {
     const j = {};
     for (const [pid, x] of Object.entries(S.joueurs)) j[pid] = { n: x.n, e: x.e, pts: x.pts || 0, on: enLigne(x) };
-    return { code: S.code, ecran, jeu: jeu && { id: jeu.id, titre: jeu.titre }, equipes: S.equipes, joueurs: j, v, ctl: controles(), t: now() };
+    return { code: S.code, son: sonActif, ecran, jeu: jeu && { id: jeu.id, titre: jeu.titre }, equipes: S.equipes, joueurs: j, v, ctl: controles(), t: now() };
   }
 
   // ---------- messages des cells ----------
@@ -67,6 +67,7 @@
     if (!d || typeof d.p !== 'string' || d.p.length > 40) return;
     const pid = d.p, j = S.joueurs[pid];
     if (j) j.vu = now();
+    if (d.k && d.k === S.cle) animVu = now();
     switch (d.t) {
       case 'salut': publier(); break;
       case 'hb': break;
@@ -78,7 +79,7 @@
       }
       case 'quitter': delete S.joueurs[pid]; publier(); break;
       case 'buzz': if (j) buzz(pid); break;
-      case 'rep': if (j) repQuiz(pid, d.i, d.q); break;
+      case 'dit': if (j) recuDit(pid, d); break;
       case 'cmd': if (d.k === S.cle) action(String(d.id)); break;
     }
   }
@@ -90,25 +91,19 @@
     if (sig !== derniereVue) { derniereVue = sig; publier(); }
   }, 3000);
 
-  // ---------- contrôles (boutons télé + manette animateur) ----------
+  // ---------- contrôles (manette de l'animateur, qui joue aussi) ----------
+  // Le bot mène la partie : il corrige, donne les points et passe à la suite. L'animateur choisit les jeux.
   function controles() {
-    if (ecran === 'accueil') return JEUX.map(g => ['jeu:' + g.id, g.titre]);
+    if (ecran === 'accueil') return JEUX.map(g => ['jeu:' + g.id, g.titre]).concat([['eq+', 'Une équipe de plus'], ['eq-', 'Une équipe de moins'], ['raz', 'Points à zéro']]);
     if (ecran === 'intro') return [['go', 'Commencer'], ['menu', 'Retour aux jeux']];
     if (ecran === 'fin') return [['menu', 'Retour aux jeux']];
     const c = [];
     if (v.k === 'manche') c.push(['suite', 'Commencer la manche']);
-    if (v.k === 'tour') {
-      if (!v.revele) c.push(['bon', 'Trouvé !'], ['rate', 'Pas trouvé']);
-      else c.push(['suite', 'Suivant']);
-      if (!v.revele && !v.p) c.push(['montrer', 'Montrer sur la télé']);
+    if ((v.k === 'buzz' || v.k === 'tour') && !v.revele) {
+      if (v.dernier && v.dernier.ok === false) c.push(['accepter', 'Accepter la réponse de ' + v.dernier.n]);
+      c.push(['revele', 'Révéler']);
     }
-    if (v.k === 'buzz') {
-      if (v.buzz && !v.revele) c.push(['bon', 'Bonne réponse'], ['mauvais', 'Mauvaise réponse']);
-      if (!v.revele) c.push(['revele', 'Révéler']);
-      if (priv.audio && !v.revele) c.push(['rejouer', 'Rejouer l\'extrait']);
-      c.push(['suite', v.revele ? 'Suivant' : 'Passer']);
-    }
-    if (v.k === 'quiz') c.push(v.bonne == null ? ['revele', 'Révéler'] : ['suite', 'Suivant']);
+    if (v.k === 'buzz' || v.k === 'tour') c.push(['suite', v.revele ? 'Suivant' : 'Passer']);
     c.push(['stop', 'Arrêter le jeu']);
     return c;
   }
@@ -120,13 +115,55 @@
       case 'stop': return terminer();
       case 'go': return demarrer();
       case 'suite': return suivant();
-      case 'bon': return bon();
-      case 'mauvais': return mauvais();
-      case 'rate': v.revele = true; v.trouve = false; son('mauvais'); return publier();
+      case 'accepter': return accepter();
       case 'revele': return reveler();
-      case 'montrer': v.surTele = true; return publier();
-      case 'rejouer': if (priv.audio) { priv.audio.currentTime = 0; priv.audio.play().catch(() => {}); } return;
+      case 'eq+': return nbEquipes(1);
+      case 'eq-': return nbEquipes(-1);
+      case 'raz': S.equipes.forEach(x => x.pts = 0); Object.values(S.joueurs).forEach(j => j.pts = 0); return publier();
     }
+  }
+  function nbEquipes(d) {
+    if (ecran !== 'accueil' && ecran !== 'intro') return;
+    if (d > 0 && S.equipes.length < 4) { const i = S.equipes.length; S.equipes.push({ id: 'e' + Date.now().toString(36), n: NOMS[i], c: COULEURS[i], pts: 0 }); }
+    if (d < 0 && S.equipes.length > 2) { const x = S.equipes.pop(); Object.values(S.joueurs).forEach(j => { if (j.e === x.id) j.e = S.equipes[0].id; }); }
+    publier();
+  }
+
+  // ---------- le bot qui parle (si la télé sait parler) ----------
+  function dire(txt) {
+    try {
+      if (!window.speechSynthesis || !txt) return;
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(txt);
+      u.lang = 'fr-CA'; u.rate = 1.05;
+      const voix = speechSynthesis.getVoices().find(x => /^fr[-_]CA/i.test(x.lang)) || speechSynthesis.getVoices().find(x => /^fr/i.test(x.lang));
+      if (voix) u.voice = voix;
+      speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+
+  // ---------- lecteur de musique de la télé ----------
+  const lecteur = new Audio();
+  lecteur.preload = 'auto';
+  let sonActif = false;
+  function silence() {
+    const n = 800, b = new ArrayBuffer(44 + n), d = new DataView(b), w = (o, s) => [...s].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0)));
+    w(0, 'RIFF'); d.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+    d.setUint32(24, 8000, true); d.setUint32(28, 8000, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); w(36, 'data'); d.setUint32(40, n, true);
+    for (let i = 0; i < n; i++) d.setUint8(44 + i, 128);
+    return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+  }
+  function activerSon() {
+    try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) {}
+    try { lecteur.src = silence(); const p = lecteur.play(); if (p && p.then) p.then(() => { sonActif = true; render(); }).catch(() => {}); else sonActif = true; } catch (e) {}
+    sonActif = true;
+    try { if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(' '); speechSynthesis.speak(u); } } catch (e) {}
+    try { if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); } catch (e) {}
+    render();
+  }
+  function jouer(url) {
+    if (url && lecteur.src !== url) lecteur.src = url;
+    const p = lecteur.play(); if (p && p.catch) p.catch(() => { sonActif = false; render(); });
   }
 
   // ---------- jeux ----------
@@ -138,73 +175,143 @@
   function demarrer() {
     depart = {}; S.equipes.forEach(e => depart[e.id] = e.pts);
     priv = { cartes: [], i: -1, tourEq: 0, tourJ: {} };
+    const chansons = melange(CHANSONS);
+    let ci = 0;
+    const prochaine = () => chansons[ci++ % chansons.length];
     if (jeu.type === 'buzz') {
       const choisies = PLEIN.manches.filter(m => !opts.exclues.includes(m.id));
       choisies.forEach(m => {
         priv.cartes.push({ manche: m });
-        const src = m.id === 'envers' || m.id === 'trois' || m.id === 'mot' ? melange(PLEIN[m.id]) : melange(PLEIN[m.id]);
-        src.slice(0, opts.parManche).forEach(x => priv.cartes.push({ m, x }));
+        if (m.id === 'libre') for (let i = 0; i < opts.parManche; i++) priv.cartes.push({ m, chanson: prochaine() });
+        else melange(PLEIN[m.id]).slice(0, opts.parManche).forEach(x => priv.cartes.push({ m, x }));
       });
     } else if (jeu.type === 'quiz') {
       melange(QUIZ[jeu.deck]).slice(0, opts.nbQuiz).forEach(x => priv.cartes.push({ quiz: x }));
     } else if (jeu.type === 'image') {
-      if (!medias.images.length) return publier();
-      melange(medias.images).forEach(x => priv.cartes.push({ image: x }));
+      if (medias.images.length) melange(medias.images).forEach(x => priv.cartes.push({ image: x }));
+      else for (let i = 0; i < opts.nbChansons; i++) priv.cartes.push({ pochette: prochaine() });
     } else if (jeu.type === 'audio') {
       if (medias.audios.length) melange(medias.audios).forEach(x => priv.cartes.push({ audio: x }));
-      else PLEIN.libre.forEach(t => priv.cartes.push({ m: PLEIN.manches.find(m => m.id === 'libre'), x: t }));
+      else for (let i = 0; i < opts.nbChansons; i++) priv.cartes.push({ chanson: prochaine() });
     }
+    priv.reserve = chansons.slice(ci + opts.nbChansons);
     if (!priv.cartes.length) return;
     ecran = 'jeu'; suivant();
   }
 
-  function suivant() {
+  // va chercher d'avance les extraits des prochaines cartes
+  function precharger() {
+    priv.cartes.slice(priv.i + 1, priv.i + 4).forEach(c => {
+      const ch = c.chanson || c.pochette;
+      if (ch) MUSIQUE.trouver(ch[0], ch[1]).then(r => { if (r && r.image && c.pochette) { const im = new Image(); im.src = r.image; } }).catch(() => {});
+    });
+  }
+
+  function okDe(texte) { return [String(texte).split(' · ')[0], String(texte)]; }
+
+  async function suivant() {
     arreterMedia();
     priv.i++;
+    const no = priv.i;
     const c = priv.cartes[priv.i];
     if (!c) return terminer();
-    if (c.manche) { v = { k: 'manche', titre: c.manche.titre, regle: c.manche.regle }; return publier(); }
-    if (c.quiz) {
-      const [q, ch, b] = c.quiz;
-      priv.bonne = b; priv.reps = {}; priv.debut = now(); priv.duree = jeu.deck === 'enfants' ? 30 : 20; priv.fin = now() + priv.duree * 1000;
-      v = { k: 'quiz', i: priv.i + 1, n: priv.cartes.length, q, ch, kids: jeu.deck === 'enfants', rep: {}, bonne: null, res: null };
+    if (c.manche) {
+      v = { k: 'manche', titre: c.manche.titre, regle: c.manche.regle };
+      dire(c.manche.titre + '. ' + c.manche.regle);
+      plus(9000);
       return publier();
     }
     if (c.m && c.m.tour) {
-      const ordre = S.equipes;
-      const e = ordre[priv.tourEq % ordre.length]; priv.tourEq++;
+      const e = S.equipes[priv.tourEq % S.equipes.length]; priv.tourEq++;
       const dispo = joueursDe(e.id);
       let p = null;
       if (dispo.length) { const k = (priv.tourJ[e.id] || 0); p = dispo[k % dispo.length]; priv.tourJ[e.id] = k + 1; }
-      priv.fin = now() + c.m.duree * 1000; priv.temps = true;
-      v = { k: 'tour', manche: c.m.titre, eq: e.id, p, secret: c.x, revele: false, trouve: null, surTele: false };
+      priv.fin = now() + c.m.duree * 1000;
+      priv.q = { ok: [c.x] };
+      v = { id: no, k: 'tour', manche: c.m.titre, eq: e.id, p, secret: c.x, revele: false, trouve: null, buzz: null, essai: 0, ouvert: true };
+      dire('Au tour de ' + e.n + '. ' + (p ? S.joueurs[p].n + ' regarde son cell.' : ''));
       return publier();
     }
     // carte à buzzer
-    v = { k: 'buzz', ouvert: true, bloq: [], buzz: null, revele: false };
-    if (c.m) {
-      v.manche = c.m.titre;
-      if (c.m.id === 'envers') { v.txt = c.x[0]; priv.rep = c.x[1]; }
-      else if (c.m.id === 'trois') { v.txt = c.x[0]; v.aide = 'Qui chante ces trois titres ?'; priv.rep = c.x[1]; }
-      else if (c.m.id === 'mot') { v.txt = c.x[0]; priv.rep = c.x[1]; }
-      else { v.txt = c.x; priv.rep = null; v.libre = true; }
-    } else if (c.image) {
-      v.manche = jeu.titre; v.image = true; priv.rep = c.image.nom;
-      priv.img = c.image; priv.prog = 0; priv.focus = [0.3 + Math.random() * 0.4, 0.25 + Math.random() * 0.4];
-    } else if (c.audio) {
-      v.manche = jeu.titre; v.txt = 'Écoutez bien…'; priv.rep = c.audio.nom;
-      priv.audio = new Audio(c.audio.url); priv.audio.play().catch(() => {});
-    }
+    v = { id: no, k: 'buzz', ouvert: true, bloq: [], buzz: null, revele: false, essai: 0 };
     v.num = priv.cartes.slice(0, priv.i + 1).filter(x => !x.manche).length;
+    let duree = 40, lu = '';
+    if (c.m && !c.chanson) {
+      v.manche = c.m.titre;
+      if (c.m.id === 'envers') { v.txt = c.x[0]; priv.rep = c.x[1]; priv.q = { ok: okDe(c.x[1]) }; }
+      else if (c.m.id === 'trois') { v.txt = c.x[0]; v.aide = 'Qui chante ces trois titres ?'; priv.rep = c.x[1]; priv.q = { ok: [c.x[1]] }; }
+      else if (c.m.id === 'mot') { v.txt = c.x[0].replace('___', '…'); priv.rep = c.x[1]; priv.q = { ok: [c.x[1]] }; }
+      lu = v.aide || '';
+    } else if (c.quiz) {
+      const [q, ch, b, alias] = c.quiz;
+      v.manche = jeu.titre; v.txt = q; v.ch = ch; v.kids = jeu.deck === 'enfants';
+      priv.rep = ch[b]; priv.q = { ok: [ch[b]].concat(alias || []), choix: ch, bonne: b };
+      duree = v.kids ? 45 : 35; lu = q;
+    } else if (c.chanson || c.pochette) {
+      const ch = c.chanson || c.pochette;
+      v.manche = c.m ? c.m.titre : jeu.titre; v.charge = true; publier();
+      let r = await MUSIQUE.trouver(ch[0], ch[1]);
+      // chanson introuvable : on en prend une autre dans la réserve
+      let essais = 0;
+      while (!r && priv.reserve && priv.reserve.length && essais++ < 4) { const autre = priv.reserve.shift(); r = await MUSIQUE.trouver(autre[0], autre[1]); }
+      if (no !== priv.i || ecran !== 'jeu') return;
+      v.charge = false;
+      if (!r) { v.erreur = 'Pas d\'accès aux extraits en ligne en ce moment.'; plus(5000); return publier(); }
+      priv.rep = r.titre + ' · ' + r.artiste; priv.q = { ok: [r.titre.replace(/\s*\(.*\)\s*/g, ' ').trim(), r.artiste] };
+      priv.pochette = r.image;
+      if (c.pochette) {
+        v.image = true; priv.img = { el: new Image() }; priv.img.el.src = r.image;
+        priv.prog = 0; priv.focus = [0.3 + Math.random() * 0.4, 0.25 + Math.random() * 0.4];
+        duree = opts.dureeImage;
+      } else {
+        v.txt = 'Écoutez bien…'; v.son = true; priv.audio = true;
+        jouer(r.url); duree = 30;
+      }
+    } else if (c.image) {
+      v.manche = jeu.titre; v.image = true; priv.rep = c.image.nom; priv.q = { ok: [c.image.nom] };
+      priv.img = c.image; priv.prog = 0; priv.focus = [0.3 + Math.random() * 0.4, 0.25 + Math.random() * 0.4];
+      duree = opts.dureeImage;
+    } else if (c.audio) {
+      v.manche = jeu.titre; v.txt = 'Écoutez bien…'; v.son = true; priv.rep = c.audio.nom; priv.q = { ok: [c.audio.nom] };
+      priv.audio = true; jouer(c.audio.url); duree = 30;
+    }
+    priv.fin = now() + duree * 1000;
+    if (lu) dire(lu);
+    precharger();
     publier();
   }
 
+  // ---------- buzz et réponse au micro ----------
+  function peutBuzzer(pid) {
+    const j = S.joueurs[pid]; if (!j || ecran !== 'jeu' || v.revele || v.buzz || !v.ouvert) return false;
+    if (v.k === 'buzz') return !v.bloq.includes(j.e) && !v.charge && !v.erreur;
+    if (v.k === 'tour') return j.e === v.eq && pid !== v.p;
+    return false;
+  }
   function buzz(pid) {
-    if (ecran !== 'jeu' || v.k !== 'buzz' || !v.ouvert || v.buzz || v.revele) return;
-    const j = S.joueurs[pid]; if (!j || v.bloq.includes(j.e)) return;
-    v.buzz = { p: pid, e: j.e, n: j.n };
-    if (priv.audio) priv.audio.pause();
+    if (!peutBuzzer(pid)) return;
+    const j = S.joueurs[pid];
+    v.essai++;
+    v.buzz = { p: pid, e: j.e, n: j.n, essai: v.essai };
+    v.dit = null;
+    if (v.k === 'buzz') { priv.reste = Math.max(5000, priv.fin - now()); priv.fin = Infinity; }
+    priv.finRep = now() + 15000;
+    if (priv.audio) lecteur.pause();
     son('buzz'); publier();
+  }
+  function recuDit(pid, d) {
+    if (ecran !== 'jeu' || !v.buzz || v.buzz.p !== pid || d.q !== v.id || d.essai !== v.buzz.essai) return;
+    const alts = (Array.isArray(d.alts) ? d.alts : [d.txt]).map(x => String(x || '').slice(0, 120)).slice(0, 5);
+    v.dit = { txt: alts[0] || '', fin: !!d.fin };
+    if (!d.fin) { priv.finRep = Math.max(priv.finRep, now() + 4000); return publier(); }
+    corriger(alts);
+  }
+  function corriger(alts) {
+    const qui = v.buzz;
+    const ok = !!(priv.q && alts.some(Boolean) && JUGE.juger(alts, priv.q));
+    v.dernier = { p: qui.p, e: qui.e, n: qui.n, txt: alts[0] || '', ok };
+    if (ok) return bon();
+    mauvais();
   }
 
   function points(e, pid, n) {
@@ -213,44 +320,51 @@
   }
 
   function bon() {
-    if (v.k === 'tour' && !v.revele) { points(v.eq, v.p, 100); v.revele = true; v.trouve = true; son('bon'); return publier(); }
-    if (v.k === 'buzz' && v.buzz && !v.revele) { points(v.buzz.e, v.buzz.p, 100); v.gagnant = v.buzz; reveler(); son('bon'); }
+    const qui = v.buzz || v.dernier; if (!qui) return;
+    if (v.k === 'tour') {
+      points(v.eq, v.p, 50); points(v.eq, qui.p, 50);
+      v.revele = true; v.trouve = true; v.gagnant = qui; v.buzz = null; v.ouvert = false;
+      son('bon'); dire('Bravo ' + qui.n + ' ! C\'était ' + v.secret + '.'); plus(7000);
+      return publier();
+    }
+    points(qui.e, qui.p, 100); v.gagnant = qui; v.buzz = null;
+    son('bon'); dire('Bonne réponse, ' + qui.n + ' ! ' + (priv.rep || '').replace(' · ', ', de '));
+    reveler(true);
+  }
+  function accepter() {
+    if (!v.dernier || v.dernier.ok !== false || v.revele) return;
+    v.dernier.ok = true; v.buzz = v.dernier; bon();
   }
   function mauvais() {
-    if (v.k !== 'buzz' || !v.buzz) return;
-    v.bloq.push(v.buzz.e); v.buzz = null; son('mauvais');
-    if (v.bloq.length >= S.equipes.length) return reveler();
-    if (priv.audio) priv.audio.play().catch(() => {});
+    const qui = v.buzz; if (!qui) return;
+    v.buzz = null; son('mauvais');
+    if (v.k === 'tour') { dire('Non. Essayez encore !'); return publier(); }
+    v.bloq.push(qui.e);
+    if (v.bloq.length >= S.equipes.length) { dire('Non. Personne n\'a trouvé.'); return reveler(); }
+    dire('Non ! ' + (eq(qui.e) || {}).n + ' est bloquée. Aux autres !');
+    priv.fin = now() + (priv.reste || 15000);
+    if (priv.audio) jouer();
     publier();
   }
-  function reveler() {
-    if (v.k === 'buzz') { v.revele = true; v.ouvert = false; v.rep = priv.rep; if (priv.img) priv.prog = 1; if (priv.audio) priv.audio.play().catch(() => {}); return publier(); }
-    if (v.k === 'quiz' && v.bonne == null) return finQuiz();
-  }
-
-  function repQuiz(pid, i, q) {
-    if (ecran !== 'jeu' || v.k !== 'quiz' || v.bonne != null || q !== v.i) return;
-    if (priv.reps[pid] || !(i >= 0 && i < v.ch.length)) return;
-    priv.reps[pid] = { i, t: now() };
-    v.rep[pid] = true;
-    const attendus = Object.entries(S.joueurs).filter(([, j]) => enLigne(j)).map(([p]) => p);
-    if (attendus.length && attendus.every(p => priv.reps[p])) return finQuiz();
-    publier();
-  }
-  function finQuiz() {
-    const res = {}, dur = priv.duree * 1000, compte = v.ch.map(() => 0);
-    for (const [pid, r] of Object.entries(priv.reps)) {
-      compte[r.i]++;
-      res[pid] = r.i === priv.bonne ? 50 + Math.round(50 * Math.max(0, 1 - (r.t - priv.debut) / dur)) : 0;
-      if (S.joueurs[pid]) S.joueurs[pid].pts = (S.joueurs[pid].pts || 0) + res[pid];
+  function reveler(dejaDit) {
+    if (v.revele) return;
+    if (v.k === 'tour') {
+      v.revele = true; v.trouve = false; v.buzz = null; v.ouvert = false; son('mauvais');
+      dire('Le temps est écoulé. C\'était ' + v.secret + '.'); plus(7000); return publier();
     }
-    // chaque équipe reçoit la moyenne de ses membres présents : juste, peu importe la taille
-    S.equipes.forEach(e => {
-      const m = Object.entries(S.joueurs).filter(([p, j]) => j.e === e.id && (enLigne(j) || priv.reps[p])).map(([p]) => res[p] || 0);
-      if (m.length) e.pts += Math.round(m.reduce((a, b) => a + b, 0) / m.length);
-    });
-    v.bonne = priv.bonne; v.res = res; v.compte = compte;
-    son('bon'); publier();
+    if (v.k !== 'buzz') return;
+    v.revele = true; v.ouvert = false; v.buzz = null; v.rep = priv.rep; v.pochette = priv.pochette || null;
+    if (priv.img) priv.prog = 1;
+    if (priv.audio) jouer();
+    if (!dejaDit && priv.rep) dire('La réponse était ' + priv.rep.replace(' · ', ', de '));
+    plus(9000);
+    publier();
+  }
+  // le bot passe tout seul à la suite après un moment
+  function plus(ms) {
+    clearTimeout(priv.auto);
+    const i = priv.i;
+    priv.auto = setTimeout(() => { if (ecran === 'jeu' && priv.i === i) suivant(); }, ms);
   }
 
   function terminer() {
@@ -258,16 +372,19 @@
     if (!jeu) { ecran = 'accueil'; return publier(); }
     ecran = 'fin';
     v = { k: 'fin', gains: S.equipes.map(e => ({ id: e.id, g: e.pts - (depart[e.id] || 0) })) };
-    son('fin'); publier();
+    const rang = S.equipes.slice().sort((a, b) => b.pts - a.pts);
+    son('fin'); dire('Fin du jeu ! ' + rang[0].n + ' mène avec ' + rang[0].pts + ' points.');
+    publier();
   }
 
   function arreterMedia() {
-    if (priv.audio) { priv.audio.pause(); priv.audio = null; }
-    priv.img = null; priv.temps = false;
+    clearTimeout(priv.auto);
+    if (priv.audio) { lecteur.pause(); priv.audio = null; }
+    priv.img = null; priv.pochette = null; priv.q = null;
   }
 
   // ---------- options d'intro ----------
-  const opts = { parManche: 3, exclues: [], nbQuiz: 12 };
+  const opts = { parManche: 3, exclues: [], nbQuiz: 12, nbChansons: 10 };
 
   // ---------- chrono / animation ----------
   const toile = document.createElement('canvas');
@@ -275,27 +392,23 @@
   let derTick = now();
   function boucle() {
     const t = now(), dt = (t - derTick) / 1000; derTick = t;
-    // chrono des tours et du quiz
-    if (ecran === 'jeu' && v.k === 'tour' && !v.revele) {
-      const reste = Math.max(0, Math.ceil((priv.fin - t) / 1000));
-      const el = $('#chrono'); if (el) el.textContent = reste;
-      if (reste === 0) { v.revele = true; v.trouve = false; son('mauvais'); publier(); }
-    }
-    if (ecran === 'jeu' && v.k === 'quiz' && v.bonne == null) {
-      const reste = Math.max(0, Math.ceil((priv.fin - t) / 1000));
-      const el = $('#chrono'); if (el) el.textContent = reste;
-      if (reste === 0) finQuiz();
+    if (ecran === 'jeu' && (v.k === 'buzz' || v.k === 'tour') && !v.revele) {
+      // temps pour répondre au micro
+      if (v.buzz && t > priv.finRep) corriger(v.dit && v.dit.txt ? [v.dit.txt] : []);
+      // temps pour buzzer
+      else if (!v.buzz && !v.charge && !v.erreur && t > priv.fin) reveler();
+      const el = $('#chrono');
+      if (el) el.textContent = v.buzz ? Math.max(0, Math.ceil((priv.finRep - t) / 1000)) : (isFinite(priv.fin) ? Math.max(0, Math.ceil((priv.fin - t) / 1000)) : '');
     }
     // image qui se dévoile
     if (ecran === 'jeu' && v.k === 'buzz' && priv.img) {
       if (!v.buzz && !v.revele) priv.prog = Math.min(1, priv.prog + dt / opts.dureeImage);
       dessiner();
-      const el = $('#chrono'); if (el) el.textContent = v.revele ? '' : Math.ceil((1 - priv.prog) * opts.dureeImage);
     }
     requestAnimationFrame(boucle);
   }
   opts.dureeImage = 30;
-
+  lecteur.addEventListener('ended', () => { if (ecran === 'jeu' && v.k === 'buzz' && v.son && !v.buzz && !v.revele) reveler(); });
   function dessiner() {
     const img = priv.img && priv.img.el; if (!img || !img.naturalWidth) return;
     const box = toile.parentElement; if (!box) return;
@@ -364,10 +477,10 @@
     return `<div class="accueil">
       <section class="jeux">
         <h1>Les jeux du réveillon</h1>
-        <p class="intro">Le jeu s'affiche ici. Chaque joueur scanne le code et son cell devient sa manette.</p>
+        <p class="intro">Le jeu s'affiche ici. Chaque joueur scanne le code : son cell devient un buzzer avec micro. Le bot corrige les réponses et mène la partie.</p>
         <div class="grille">${JEUX.map((g, i) => `<button class="carte" style="--c:${g.couleur}" data-act="jeu:${g.id}"><span class="no">${i + 1}</span><b>${esc(g.titre)}</b><small>${esc(g.sous)}</small></button>`).join('')}</div>
       </section>
-      ${salon(false)}
+      <div class="cote">${salon(false)}${now() - animVu > 20000 ? `<section class="salon anim-qr"><div class="qr">${qrSvg(urlManette(true))}</div><div><p class="sur">Animateur</p><p class="aide">Une seule personne scanne ce code-ci : elle choisit les jeux et joue aussi. Le bot s'occupe du reste.</p></div></section>` : ''}</div>
     </div>`;
   }
 
@@ -378,18 +491,18 @@
         <label class="ligne">Défis par manche <input type="number" min="1" max="12" value="${opts.parManche}" data-opt="parManche"></label>`;
     } else if (jeu.type === 'quiz') {
       reglages = `<label class="ligne">Nombre de questions <input type="number" min="1" max="${QUIZ[jeu.deck].length}" value="${Math.min(opts.nbQuiz, QUIZ[jeu.deck].length)}" data-opt="nbQuiz"></label>
-        <p class="note">Tout le monde répond sur son cell. Plus tu réponds vite, plus tu fais de points. Chaque équipe reçoit la moyenne de ses joueurs.</p>`;
+        <p class="note">La première personne qui buzze dit sa réponse au micro (le choix ou la lettre). Le bot corrige. Bonne réponse : 100 points. Mauvaise : son équipe est bloquée pour cette question.</p>`;
     } else if (jeu.type === 'image') {
-      reglages = `<p class="note">Choisis des photos sur cet appareil (famille, amis, vedettes que tu as en photo). Le nom du fichier sert de réponse : « Tante Lise.jpg » donne « Tante Lise ». Les photos restent sur cet appareil.</p>
-        <label class="fichier">Choisir des photos<input type="file" accept="image/*" multiple data-media="images"></label>
+      reglages = `<p class="note">La télé montre des pochettes d'albums trouvées en ligne. Buzze et dis l'artiste ou le titre. Si tu veux, tu peux plutôt choisir des photos sur cet appareil : le nom du fichier sert de réponse.</p>
+        <label class="fichier">Choisir des photos (facultatif)<input type="file" accept="image/*" multiple data-media="images"></label>
         <p class="compte">${medias.images.length} photo${medias.images.length > 1 ? 's' : ''} prête${medias.images.length > 1 ? 's' : ''}</p>
         <label class="ligne">Secondes par photo <input type="number" min="10" max="90" value="${opts.dureeImage}" data-opt="dureeImage"></label>`;
     } else if (jeu.type === 'audio') {
-      reglages = `<p class="note">Choisis tes extraits sur cet appareil (MP3). Le nom du fichier sert de réponse. Sans fichier, le jeu passe en mode libre : tu fais jouer la musique de ton choix et ils buzzent.</p>
-        <label class="fichier">Choisir des extraits<input type="file" accept="audio/*" multiple data-media="audios"></label>
+      reglages = `<p class="note">La télé fait jouer des extraits de 30 secondes trouvés en ligne. Buzze et dis le titre ou l'interprète au micro.</p>
+        <label class="fichier">Choisir mes propres extraits (facultatif)<input type="file" accept="audio/*" multiple data-media="audios"></label>
         <p class="compte">${medias.audios.length} extrait${medias.audios.length > 1 ? 's' : ''} prêt${medias.audios.length > 1 ? 's' : ''}</p>`;
     }
-    const bloque = jeu.type === 'image' && !medias.images.length;
+    const bloque = false;
     return `<div class="intro-jeu" style="--c:${jeu.couleur}">
       <div class="col"><p class="sur">Prochain jeu</p><h1>${esc(jeu.titre)}</h1><p class="lead">${esc(jeu.sous)}</p>${reglages}
       ${bloque ? '<p class="alerte">Ajoute au moins une photo pour commencer.</p>' : ''}</div>
@@ -401,6 +514,15 @@
     return `<div class="scores">${S.equipes.map(e => `<span style="--c:${e.c}"><b>${esc(e.n)}</b>${e.pts}</span>`).join('')}</div>`;
   }
 
+  function bulleMicro() {
+    if (v.buzz) {
+      const b = eq(v.buzz.e);
+      return `<div class="buzzeur" style="--c:${b.c}"><small>Au micro</small><b>${esc(v.buzz.n)}</b><span class="dit">${v.dit && v.dit.txt ? '« ' + esc(v.dit.txt) + ' »' : 'Parle…'}</span><span id="chrono" class="mini"></span></div>`;
+    }
+    if (v.dernier && v.dernier.ok === false && !v.revele) return `<div class="verdict non"><b>✗ ${esc(v.dernier.n)}</b><span>${v.dernier.txt ? '« ' + esc(v.dernier.txt) + ' »' : 'Rien entendu'}</span></div>`;
+    return '';
+  }
+
   function vueJeu() {
     const tete = `<header class="jtete"><span class="mjeu">${esc(jeu.titre)}</span>${v.manche ? `<span class="mmanche">${esc(v.manche)}</span>` : ''}<span class="mcode">Code ${esc(S.code)}</span></header>`;
     if (v.k === 'manche') return tete + `<div class="manche-carte" style="--c:${jeu.couleur}"><p class="sur">Nouvelle manche</p><h1>${esc(v.titre)}</h1><p class="lead">${esc(v.regle)}</p></div>` + bandeauScores();
@@ -408,30 +530,27 @@
       const e = eq(v.eq), j = v.p && S.joueurs[v.p];
       return tete + `<div class="tour" style="--c:${e.c}">
         <p class="sur">Au tour de</p><h1>${esc(e.n)}</h1>
-        <p class="lead">${j ? `<b>${esc(j.n)}</b> regarde son cell. Son équipe devine !` : 'Personne de cette équipe n\'est connecté. Montre le secret à un joueur.'}</p>
-        ${v.revele ? `<div class="reponse ${v.trouve ? 'oui' : 'non'}"><small>${v.trouve ? 'Trouvé ! +100' : 'Pas trouvé'}</small>${esc(v.secret)}</div>` : (v.surTele ? `<div class="reponse">${esc(v.secret)}</div>` : `<div id="chrono" class="chrono">${Math.ceil((priv.fin - now()) / 1000)}</div>`)}
+        <p class="lead">${j ? `<b>${esc(j.n)}</b> regarde son cell et fait deviner. Son équipe buzze et répond au micro !` : 'Personne de cette équipe n\'est connecté.'}</p>
+        ${v.revele ? `<div class="reponse ${v.trouve ? 'oui' : 'non'}"><small>${v.trouve ? esc(v.gagnant.n) + ' a trouvé ! +100' : 'Pas trouvé'}</small>${esc(v.secret)}</div>`
+          : `${bulleMicro()}${v.buzz ? '' : `<div id="chrono" class="chrono">${Math.ceil((priv.fin - now()) / 1000)}</div>`}`}
       </div>` + bandeauScores();
     }
     if (v.k === 'buzz') {
-      const b = v.buzz && eq(v.buzz.e);
       const bloques = v.bloq.map(id => eq(id)).filter(Boolean);
+      let gauche;
+      if (v.charge) gauche = `<div class="defi"><small>Défi ${v.num}</small><h1>On cherche la chanson…</h1></div>`;
+      else if (v.erreur) gauche = `<div class="defi"><small>Défi ${v.num}</small><h1>Oups</h1><p class="aide">${esc(v.erreur)} On passe au suivant.</p></div>`;
+      else if (v.image) gauche = `<div class="cadre" id="cadre"></div>`;
+      else if (v.revele && v.pochette) gauche = `<div class="defi pochette"><img src="${esc(v.pochette)}" alt=""><div><small>C'était</small><h1>${esc(v.rep)}</h1></div></div>`;
+      else gauche = `<div class="defi ${v.son ? 'ecoute' : ''}"><small>${v.ch ? 'Question' : 'Défi'} ${v.num}</small>${v.aide ? `<p class="aide">${esc(v.aide)}</p>` : ''}<h1>${v.son ? '<span class="onde"><i></i><i></i><i></i><i></i><i></i></span>' : ''}${esc(v.txt)}</h1>
+        ${v.ch ? `<div class="choix ${v.kids ? 'kids' : ''}">${v.ch.map((c, i) => `<div class="ch c${i} ${v.revele ? (c === v.rep ? 'bonne' : 'faux') : ''}"><span class="lettre">${'ABCD'[i]}</span><b>${esc(c)}</b></div>`).join('')}</div>` : ''}</div>`;
       return tete + `<div class="buzz-zone">
-        ${v.image ? `<div class="cadre" id="cadre"></div><div id="chrono" class="chrono petit"></div>` : `<div class="defi"><small>Défi ${v.num}</small>${v.aide ? `<p class="aide">${esc(v.aide)}</p>` : ''}<h1>${esc(v.txt)}</h1>${v.libre ? '<p class="aide">Fais jouer ton extrait, puis attends le premier buzz.</p>' : ''}</div>`}
+        ${gauche}
         <div class="etat-buzz">
-          ${v.revele ? `<div class="reponse ${v.gagnant ? 'oui' : ''}"><small>${v.gagnant ? esc(v.gagnant.n) + ' · +100 pour ' + esc(eq(v.gagnant.e).n) : 'Réponse'}</small>${esc(v.rep || (v.libre ? 'À l\'animateur de juger' : '—'))}</div>`
-          : b ? `<div class="buzzeur" style="--c:${b.c}"><small>Premier buzz</small><b>${esc(v.buzz.n)}</b><span>${esc(b.n)}</span></div>`
-          : `<div class="attente">À vos buzzers !</div>`}
-          ${bloques.length && !v.revele ? `<p class="bloq">Déjà répondu : ${bloques.map(e => esc(e.n)).join(', ')}</p>` : ''}
+          ${v.revele ? `<div class="reponse ${v.gagnant ? 'oui' : ''}"><small>${v.gagnant ? esc(v.gagnant.n) + ' · +100 pour ' + esc(eq(v.gagnant.e).n) : 'Réponse'}</small>${esc(v.rep || '—')}</div>`
+          : `${bulleMicro()}${v.buzz || v.charge || v.erreur ? '' : `<div class="attente">À vos buzzers !</div><div id="chrono" class="chrono petit"></div>`}`}
+          ${bloques.length && !v.revele ? `<p class="bloq">Bloquées : ${bloques.map(e => esc(e.n)).join(', ')}</p>` : ''}
         </div>
-      </div>` + bandeauScores();
-    }
-    if (v.k === 'quiz') {
-      const nRep = Object.keys(v.rep).length, nOn = Object.values(S.joueurs).filter(enLigne).length;
-      return tete + `<div class="quiz ${v.kids ? 'kids' : ''}">
-        <div class="qtete"><small>Question ${v.i} de ${v.n}</small>${v.bonne == null ? `<div id="chrono" class="chrono petit">${Math.ceil((priv.fin - now()) / 1000)}</div>` : ''}</div>
-        <h1>${esc(v.q)}</h1>
-        <div class="choix">${v.ch.map((c, i) => `<div class="ch c${i} ${v.bonne == null ? '' : i === v.bonne ? 'bonne' : 'faux'}"><span class="lettre">${'ABCD'[i]}</span><b>${esc(c)}</b>${v.compte ? `<em>${v.compte[i]}</em>` : ''}</div>`).join('')}</div>
-        <p class="aide">${v.bonne == null ? `${nRep} réponse${nRep > 1 ? 's' : ''} sur ${nOn}` : 'Points : rapide et juste = jusqu\'à 100'}</p>
       </div>` + bandeauScores();
     }
     return tete;
@@ -459,6 +578,8 @@
     if (focusEl) return renderBarre(); // ne pas effacer pendant qu'on tape un nom d'équipe
     scene.innerHTML = h;
     const cadre = $('#cadre'); if (cadre) cadre.appendChild(toile);
+    const voile = $('#voile');
+    if (voile) { voile.hidden = sonActif; if (!sonActif && document.activeElement !== $('#activer')) { try { $('#activer').focus(); } catch (e) {} } }
     renderBarre();
   }
   function renderBarre() {
@@ -471,6 +592,7 @@
   // ---------- interactions télé ----------
   document.addEventListener('click', e => {
     if (ac && ac.state === 'suspended') ac.resume();
+    if (e.target.closest('#activer')) return activerSon();
     const a = e.target.closest('[data-act]'); if (a) return action(a.dataset.act);
     const r = e.target.closest('[data-retirer]'); if (r) { delete S.joueurs[r.dataset.retirer]; return publier(); }
     const n = e.target.closest('[data-nbeq]');
