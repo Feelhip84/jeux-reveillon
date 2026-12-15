@@ -158,6 +158,8 @@
     try { lecteur.src = silence(); const p = lecteur.play(); if (p && p.then) p.then(() => { sonActif = true; render(); }).catch(() => {}); else sonActif = true; } catch (e) {}
     sonActif = true;
     try { if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(' '); speechSynthesis.speak(u); } } catch (e) {}
+    // si l'écran est un cell ou une tablette branchée sur la télé : on l'empêche de se mettre en veille
+    try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {}
     try { if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); } catch (e) {}
     render();
   }
