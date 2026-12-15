@@ -1,6 +1,6 @@
 // Contenu des jeux. Tout est modifiable ici : ajoute, retire ou change des lignes.
 window.JEUX = [
-  { id: 'plein', titre: 'Plein Volume !', sous: 'Le party musical. Les équipes buzzent avec leur cell.', type: 'buzz', couleur: '#ff2e88' },
+  { id: 'plein', titre: 'Plein Volume !', sous: 'Le party musical. Buzz et dis ta réponse au micro.', type: 'buzz', couleur: '#ff2e88' },
   { id: 'toune', titre: 'Connais-tu ta toune ?', sous: 'Quiz de culture musicale. Buzz et dis ta réponse au micro.', type: 'quiz', deck: 'toune', couleur: '#22d3ee' },
   { id: 'oreille', titre: "L'oreille absolue", sous: "La télé fait jouer un extrait. Buzz et dis le titre ou l'interprète.", type: 'audio', couleur: '#a78bfa' },
   { id: 'yeux', titre: 'À qui sont ces yeux ?', sous: 'Une pochette d\'album vue de très près. Le zoom recule petit à petit.', type: 'image', mode: 'zoom', couleur: '#4ade80' },
