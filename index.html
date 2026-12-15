@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="fr-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les jeux du réveillon</title>
+<meta name="theme-color" content="#0b0820">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,700;1,800&family=DM+Sans:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="tv">
+<header class="haut">
+  <span class="logo">Réveillon <i>en fête</i></span>
+  <span id="net">Connexion…</span>
+  <button data-panneau class="lien">Manette de l'animateur</button>
+  <button id="plein" class="lien" aria-label="Plein écran">Plein écran</button>
+</header>
+<main id="scene"><p class="charge">Chargement…</p></main>
+<nav id="barre" aria-label="Commandes du jeu"></nav>
+<aside id="panneau"><p>Connexion au relais…</p><button data-panneau class="lien">Fermer</button></aside>
+<script src="vendor/mqtt.min.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="js/net.js"></script>
+<script src="js/contenu.js"></script>
+<script src="js/tv.js"></script>
+</body>
+</html>
